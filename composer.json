@@ -1,0 +1,23 @@
+{
+    "name": "adamsolaris/yii2-bitrix-log",
+    "description": "Bitrix24 chat log target for Yii2",
+    "type": "yii2-extension",
+    "keywords": ["yii2", "log", "bitrix24", "bitrix"],
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "AdamSolaris",
+            "email": "your-email@example.com"
+        }
+    ],
+    "require": {
+        "php": ">=7.1.0",
+        "yiisoft/yii2": "~2.0.0",
+        "yiisoft/yii2-httpclient": "~2.0.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "AdamSolaris\\bitrixlog\\": ""
+        }
+    }
+}
