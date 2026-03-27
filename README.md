@@ -11,7 +11,10 @@
 
 ## Установка
 
-Рекомендуется устанавливать через [composer](http://getcomposer.org/).
+Установите выполнив команду:
+```
+composer require AdamSolaris/yii2-bitrix-log
+```
 
 Либо добавьте в `composer.json`:
 
