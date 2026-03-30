@@ -11,6 +11,16 @@ use yii\log\Logger;
 class Target extends \yii\log\Target
 {
     /**
+     * @var int maximum length of a message.
+     */
+    const MAX_MESSAGE_LENGTH = 5000;
+
+    /**
+     * @var bool whether to split long messages into multiple ones.
+     */
+    public $splitLongMessages = true;
+
+    /**
      * @var Client|array|string Yii HTTP client configuration.
      * This can be a component ID, a configuration array or a Client instance.
      */
@@ -93,43 +103,48 @@ class Target extends \yii\log\Target
     public function export()
     {
         foreach ($this->messages as $message) {
-            $request = $this->formatMessageRequest($message);
-            if ($request === null) {
+            $formattedMessage = $this->formatMessageText($message);
+            if ($formattedMessage === null) {
                 continue;
             }
-            $response = $this->httpClient
-                ->post(sprintf('https://%s/rest/%s/%s/im.message.add.json', $this->address, $this->userId, $this->webhook), $request)
-                ->setFormat(Client::FORMAT_JSON)
-                ->send();
-            if (!$response->getIsOk()) {
-                if (isset($response->getData()['result'])) {
-                    $description = $response->getData()['result'];
-                } else {
-                    $description = $response->getContent();
+
+            foreach ($this->handleMessageLength($formattedMessage) as $chunk) {
+                $request = [
+                    'DIALOG_ID' => $this->dialogId,
+                    'MESSAGE' => $chunk,
+                ];
+
+                $response = $this->httpClient
+                    ->post(sprintf('https://%s/rest/%s/%s/im.message.add.json', $this->address, $this->userId, $this->webhook), $request)
+                    ->setFormat(Client::FORMAT_JSON)
+                    ->send();
+
+                if (!$response->getIsOk()) {
+                    if (isset($response->getData()['result'])) {
+                        $description = $response->getData()['result'];
+                    } else {
+                        $description = $response->getContent();
+                    }
+                    throw new InvalidValueException(
+                        'Unable to send logs to Bitrix: ' . $description, (int) $response->getStatusCode()
+                    );
                 }
-                throw new InvalidValueException(
-                    'Unable to send logs to Bitrix: ' . $description, (int) $response->getStatusCode()
-                );
             }
         }
     }
 
     /**
-     * Returns a `sendMessage` request for Bitrix.
+     * Returns a formatted message text.
      * @param array $message raw message.
-     * @return array|null request as an array.
+     * @return string|null formatted message text.
      */
-    protected function formatMessageRequest($message)
+    protected function formatMessageText($message)
     {
         if (is_string($message[0]) && strpos($message[0], '$_GET = [') === 0) {
             return null;
         }
 
-        $request = [
-            'DIALOG_ID' => $this->dialogId,
-        ];
-
-        $request['MESSAGE'] = preg_replace_callback('/{([^}]+)}([\n]*|$)/', function (array $matches) use ($message) {
+        return preg_replace_callback('/{([^}]+)}([\n]*|$)/', function (array $matches) use ($message) {
             if (isset($this->substitutions[$matches[1]])) {
                 $value = $this->substitute($matches[1], $message);
                 if ($value !== '') {
@@ -138,8 +153,40 @@ class Target extends \yii\log\Target
             }
             return '';
         }, $this->template);
+    }
 
-        return $request;
+    /**
+     * Handles message length by truncating or splitting it.
+     * @param string $message
+     * @return string[]
+     */
+    private function handleMessageLength(string $message): array
+    {
+        $truncatedMarker = ' (...truncated)';
+        if (!$this->splitLongMessages && mb_strlen($message) > self::MAX_MESSAGE_LENGTH) {
+            return [mb_substr($message, 0, self::MAX_MESSAGE_LENGTH - mb_strlen($truncatedMarker)) . $truncatedMarker];
+        }
+
+        return str_split($message, self::MAX_MESSAGE_LENGTH);
+    }
+
+    /**
+     * Returns a `sendMessage` request for Bitrix.
+     * @param array $message raw message.
+     * @return array|null request as an array.
+     * @deprecated use formatMessageText() instead.
+     */
+    protected function formatMessageRequest($message)
+    {
+        $text = $this->formatMessageText($message);
+        if ($text === null) {
+            return null;
+        }
+
+        return [
+            'DIALOG_ID' => $this->dialogId,
+            'MESSAGE' => $text,
+        ];
     }
 
     /**
